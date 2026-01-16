@@ -479,6 +479,12 @@ def parse_args(args):
         type=str,
         help='A string to specify a specific distributed loss implementation.'
     )
+    parser.add_argument(
+        "--image_resume",
+        default=None,
+        type=str,
+        help="path to checkpoint to image_resume model weights from (default: none)",
+    )
 
     args = parser.parse_args(args)
 

@@ -103,38 +103,46 @@ class ModifiedResNet(nn.Module):
 
     def __init__(
             self,
-            layers: List[int],
-            output_dim: int,
-            heads: int,
-            image_size: int = 224,
-            width: int = 64,
+            layers: List[int],         # 每个残差块层的层数，例如 [3, 4, 6, 3] 对应 ResNet50
+            output_dim: int,           # 输出维度
+            heads: int,                # 注意力头的数量
+            image_size: int = 224,     # 输入图像尺寸
+            width: int = 64,           # 第一层的宽度(通道数)
     ):
         super().__init__()
         self.output_dim = output_dim
         self.image_size = image_size
 
-        # the 3-layer stem
+        # 3层stem网络(初始卷积层)，逐步增加通道数并减小空间尺寸
+        # 第一层：3通道输入 -> width//2通道，3x3卷积，步长2，保持尺寸
         self.conv1 = nn.Conv2d(3, width // 2, kernel_size=3, stride=2, padding=1, bias=False)
-        self.bn1 = nn.BatchNorm2d(width // 2)
-        self.act1 = nn.ReLU(inplace=True)
+        self.bn1 = nn.BatchNorm2d(width // 2)  # 批归一化
+        self.act1 = nn.ReLU(inplace=True)      # 激活函数
+        # 第二层：width//2 -> width//2，3x3卷积
         self.conv2 = nn.Conv2d(width // 2, width // 2, kernel_size=3, padding=1, bias=False)
         self.bn2 = nn.BatchNorm2d(width // 2)
         self.act2 = nn.ReLU(inplace=True)
+        # 第三层：width//2 -> width，3x3卷积
         self.conv3 = nn.Conv2d(width // 2, width, kernel_size=3, padding=1, bias=False)
         self.bn3 = nn.BatchNorm2d(width)
         self.act3 = nn.ReLU(inplace=True)
+        # 平均池化，进一步减小空间尺寸
         self.avgpool = nn.AvgPool2d(2)
 
-        # residual layers
-        self._inplanes = width  # this is a *mutable* variable used during construction
-        self.layer1 = self._make_layer(width, layers[0])
-        self.layer2 = self._make_layer(width * 2, layers[1], stride=2)
-        self.layer3 = self._make_layer(width * 4, layers[2], stride=2)
-        self.layer4 = self._make_layer(width * 8, layers[3], stride=2)
+        # 残差层构建
+        self._inplanes = width  # 记录当前输入通道数，会在_make_layer中被修改
+        # 构建四个残差块组，每个组包含指定数量的残差块
+        self.layer1 = self._make_layer(width, layers[0])           # 第一组：width通道
+        self.layer2 = self._make_layer(width * 2, layers[1], stride=2)  # 第二组：2*width通道，步长2(下采样)
+        self.layer3 = self._make_layer(width * 4, layers[2], stride=2)  # 第三组：4*width通道，步长2(下采样)
+        self.layer4 = self._make_layer(width * 8, layers[3], stride=2)  # 第四组：8*width通道，步长2(下采样)
 
-        embed_dim = width * 32  # the ResNet feature dimension
+        # 计算最终特征维度：width * 32 (最后一层的通道数)
+        embed_dim = width * 32  
+        # 注意力池化层：将空间特征转换为序列特征，用于后续处理
         self.attnpool = AttentionPool2d(image_size // 32, embed_dim, heads, output_dim)
 
+        # 初始化网络参数
         self.init_parameters()
 
     def _make_layer(self, planes, blocks, stride=1):

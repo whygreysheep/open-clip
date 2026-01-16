@@ -26,80 +26,96 @@ class TimmModel(nn.Module):
 
     def __init__(
             self,
-            model_name: str,
-            embed_dim: int,
-            image_size: Union[int, Tuple[int, int]] = 224,
-            pool: str = 'avg',
-            proj: str = 'linear',
-            proj_bias: bool = False,
-            drop: float = 0.,
-            drop_path: Optional[float] = None,
-            patch_drop: Optional[float] = None,
-            pretrained: bool = False,
+            model_name: str,           # TIMM模型名称
+            embed_dim: int,            # 输出嵌入维度
+            image_size: Union[int, Tuple[int, int]] = 224,  # 输入图像尺寸
+            pool: str = 'avg',         # 池化方式 ('avg', 'max', 'abs_attn', 'rot_attn'等)
+            proj: str = 'linear',      # 投影层类型 ('linear', 'mlp', 'none')
+            proj_bias: bool = False,   # 投影层是否使用偏置
+            drop: float = 0.,          # Dropout率
+            drop_path: Optional[float] = None,     # DropPath率(随机深度)
+            patch_drop: Optional[float] = None,    # Patch Drop率
+            pretrained: bool = False,  # 是否使用预训练权重
     ):
         super().__init__()
         if timm is None:
             raise RuntimeError("Please install the latest timm (`pip install timm`) to use timm based models.")
+        # 将图像尺寸转换为二元组格式 (height, width)
         self.image_size = to_2tuple(image_size)
 
-        # setup kwargs that may not be common across all models
+        # 设置可能不是所有模型都有的额外参数
         timm_kwargs = {}
         if drop_path is not None:
             timm_kwargs['drop_path_rate'] = drop_path
         if patch_drop is not None:
             timm_kwargs['patch_drop_rate'] = patch_drop
 
+        # 检查是否使用自定义池化方式
         custom_pool = pool in ('abs_attn', 'rot_attn')
         if proj:
             assert proj in ("linear", "mlp", "none")
+        # 检查是否需要额外的投影层
         extra_proj = proj in ("linear", "mlp")
+        
+        # 根据是否需要额外处理来构建主干网络
         if not extra_proj and not custom_pool:
-            # use network classifier head as projection if no proj specified and no custom pooling used
-            # if projection is explicitly set to "none" will be pass through from network trunk
+            # 如果不需要额外投影层且不使用自定义池化，则直接使用网络的分类头作为投影
+            # 如果投影明确设置为"none"，则从网络主干直接通过
             proj_dim = 0 if proj == 'none' else embed_dim
             self.trunk = timm.create_model(
                 model_name,
-                num_classes=proj_dim,
-                global_pool=pool,
-                pretrained=pretrained,
-                **timm_kwargs,
+                num_classes=proj_dim,      # 分类头输出维度
+                global_pool=pool,          # 全局池化方式
+                pretrained=pretrained,     # 是否使用预训练权重
+                **timm_kwargs,             # 其他参数
             )
             prev_chs = embed_dim
         else:
+            # 需要额外处理时，先创建主干网络但不带分类头
             self.trunk = timm.create_model(
                 model_name,
                 pretrained=pretrained,
                 **timm_kwargs,
             )
+            # 获取默认配置中的池化尺寸信息
             feat_size = self.trunk.default_cfg.get('pool_size', None)
+            # 判断特征维度(1D或2D)
             feature_ndim = 1 if not feat_size else 2
+            
             if custom_pool:
+                # 使用自定义注意力池化时，需要移除分类头和默认池化
                 assert feature_ndim == 2
-                # if attn pooling used, remove both classifier and default pool
                 self.trunk.reset_classifier(0, global_pool='')
             else:
-                # reset global pool if pool config set, otherwise leave as network default
+                # 重置全局池化配置，如果未设置则保持网络默认值
                 reset_kwargs = dict(global_pool=pool) if pool else {}
                 self.trunk.reset_classifier(0, **reset_kwargs)
+            # 获取主干网络的特征通道数
             prev_chs = self.trunk.num_features
 
+        # 构建头部层的有序字典
         head_layers = OrderedDict()
 
-        # Add custom pooling to head
+        # 添加自定义池化层到头部
         if pool == 'abs_attn':
+            # 绝对注意力池化
             head_layers['pool'] = AbsAttentionPool2d(prev_chs, feat_size=feat_size, out_features=embed_dim)
             prev_chs = embed_dim
         elif pool == 'rot_attn':
+            # 旋转注意力池化
             head_layers['pool'] = RotAttentionPool2d(prev_chs, out_features=embed_dim)
             prev_chs = embed_dim
 
-        # NOTE attention pool ends with a projection layer, so proj should usually be set to '' if such pooling is used
+        # 注意力池化层通常以投影层结束，所以使用这类池化时proj通常应设为''
         if proj == 'linear':
+            # 线性投影层
             head_layers['drop'] = nn.Dropout(drop)
             head_layers['proj'] = nn.Linear(prev_chs, embed_dim, bias=proj_bias)
         elif proj == 'mlp':
+            # MLP投影层
             head_layers['mlp'] = Mlp(prev_chs, 2 * embed_dim, embed_dim, drop=(drop, 0), bias=(True, proj_bias))
 
+        # 将头部层组合为顺序模型
         self.head = nn.Sequential(head_layers)
 
     def lock(self, unlocked_groups: int = 0, freeze_bn_stats: bool = False):

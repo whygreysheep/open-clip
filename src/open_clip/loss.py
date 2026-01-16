@@ -102,6 +102,12 @@ class ClipLoss(nn.Module):
         return labels
 
     def get_logits(self, image_features, text_features, logit_scale, logit_bias=None):
+        # 打印各个参数的维度
+        # print(f"image_features shape: {image_features.shape}")
+        # print(f"text_features shape: {text_features.shape}")
+        # print(f"logit_scale shape: {logit_scale.shape if hasattr(logit_scale, 'shape') else 'scalar'}")
+        # print(f"logit_bias: {logit_bias.shape if logit_bias is not None and hasattr(logit_bias, 'shape') else logit_bias}")
+
         if self.world_size > 1:
             all_image_features, all_text_features = gather_features(
                 image_features,

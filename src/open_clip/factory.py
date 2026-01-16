@@ -498,6 +498,7 @@ def create_model(
 
     # Instantiate the model
     logging.info(f"Instantiating model architecture: {model_class.__name__}")
+    print(model_class.__name__)
     model = model_class(**final_model_cfg, cast_dtype=cast_dtype)
     _set_model_device_and_precision(model, device, precision, is_timm_model)
 
@@ -850,6 +851,7 @@ def create_model_and_transforms(
         cache_dir: Optional[str] = None,
         output_dict: Optional[bool] = None,
         weights_only: bool = True,
+        resume: Optional[str] = None,
         **model_kwargs,
 ):
     """
@@ -951,6 +953,7 @@ def create_model_and_transforms(
     )
 
     pp_cfg = PreprocessCfg(**model.visual.preprocess_cfg)
+    print("pp_cfg",pp_cfg)
 
     preprocess_train = image_transform_v2(
         pp_cfg,

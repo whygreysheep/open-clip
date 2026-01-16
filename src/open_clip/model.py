@@ -29,6 +29,7 @@ from .transformer import (
     lock_text_tower,
 )
 from .utils import to_2tuple
+import torchvision
 
 
 @dataclass
@@ -134,7 +135,8 @@ def _build_vision_tower(
         embed_dim: int,
         vision_cfg: CLIPVisionCfg,
         quick_gelu: bool = False,
-        cast_dtype: Optional[torch.dtype] = None
+        cast_dtype: Optional[torch.dtype] = None,
+        resume: Optional[str] = None
 ):
     if isinstance(vision_cfg, dict):
         vision_cfg = CLIPVisionCfg(**vision_cfg)
@@ -144,7 +146,20 @@ def _build_vision_tower(
     # NOTE: timm models always use native GELU regardless of quick_gelu flag.
     act_layer = QuickGELU if quick_gelu else nn.GELU
 
-    if vision_cfg.timm_model_name:
+    if isinstance(vision_cfg, dict) and "dataset" in vision_cfg.keys():
+        visual = torchvision.models.resnet18(pretrained=False)
+        visual.fc = torch.nn.Linear(visual.fc.in_features, 1)
+        print("=> loading checkpoint '{}'".format(resume))
+        try:
+            checkpoint = torch.load(resume)
+            visual.load_state_dict(checkpoint)
+        except:
+            checkpoint = torch.load(resume)["model_state_dict"]
+            visual.load_state_dict(checkpoint)
+        print("=> loading completed")
+        # 在加载完参数之后，将最后一层的输出层替换为输出维度为512的线性层
+        visual.fc = torch.nn.Linear(visual.fc.in_features, embed_dim)
+    elif vision_cfg.timm_model_name:
         visual = TimmModel(
             vision_cfg.timm_model_name,
             pretrained=vision_cfg.timm_model_pretrained,
@@ -212,6 +227,7 @@ def _build_text_tower(
         quick_gelu: bool = False,
         cast_dtype: Optional[torch.dtype] = None,
 ):
+    print('text_cfg before:', text_cfg)
     if isinstance(text_cfg, dict):
         text_cfg = CLIPTextCfg(**text_cfg)
 
@@ -231,6 +247,8 @@ def _build_text_tower(
             norm_layer = partial(norm_layer, **text_cfg.norm_kwargs)
         if text_cfg.act_kwargs is not None:
             act_layer = partial(act_layer, **text_cfg.act_kwargs)
+        print('text_cfg after:', text_cfg)
+
 
         text = TextTransformer(
             context_length=text_cfg.context_length,
@@ -463,7 +481,6 @@ class CLIP(nn.Module):
     ):
         image_features = self.encode_image(image, normalize=True) if image is not None else None
         text_features = self.encode_text(text, normalize=True) if text is not None else None
-
         if self.output_dict:
             out_dict = {
                 "image_features": image_features,
@@ -493,10 +510,11 @@ class CustomTextCLIP(nn.Module):
             nonscalar_logit_scale: bool = False,
             cast_dtype: Optional[torch.dtype] = None,
             output_dict: bool = False,
+            resume: Optional[str] = None
     ):
         super().__init__()
         self.output_dict = output_dict
-        self.visual = _build_vision_tower(embed_dim, vision_cfg, quick_gelu, cast_dtype)
+        self.visual = _build_vision_tower(embed_dim, vision_cfg, quick_gelu, cast_dtype, resume)
         self.text = _build_text_tower(embed_dim, text_cfg, quick_gelu, cast_dtype)
         self.context_length = self.text.context_length
         self.vocab_size = self.text.vocab_size

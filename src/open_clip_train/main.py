@@ -227,7 +227,8 @@ def main(args):
         device=device,
         jit=args.torchscript,
         force_quick_gelu=args.force_quick_gelu,
-        force_custom_text=args.force_custom_text,
+        # force_custom_text=args.force_custom_text,
+        force_custom_text=True,
         force_patch_dropout=args.force_patch_dropout,
         force_image_size=args.force_image_size,
         force_context_length=args.force_context_length,
@@ -273,10 +274,10 @@ def main(args):
         model.lock_image_tower(
             unlocked_groups=args.lock_image_unlocked_groups,
             freeze_bn_stats=args.lock_image_freeze_bn_stats)
-    if args.lock_text:
-        model.lock_text_tower(
-            unlocked_layers=args.lock_text_unlocked_layers,
-            freeze_layer_norm=args.lock_text_freeze_layer_norm)
+    # if args.lock_text:
+    #     model.lock_text_tower(
+    #         unlocked_layers=args.lock_text_unlocked_layers,
+    #         freeze_layer_norm=args.lock_text_freeze_layer_norm)
 
     if args.grad_checkpointing:
         model.set_grad_checkpointing()
@@ -475,6 +476,9 @@ def main(args):
         return
 
     loss = create_loss(args)
+
+    print('ok to go')
+    # exit()
 
     for epoch in range(start_epoch, args.epochs):
         if is_master(args):
